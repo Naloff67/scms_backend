@@ -1,0 +1,57 @@
+# Local development stack: PostgreSQL + Keycloak + the backend itself.
+# Credentials here are for local use only.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: scms
+      POSTGRES_PASSWORD: scms
+      POSTGRES_DB: scms
+    ports:
+      - "5432:5432"
+    volumes:
+      - scms-pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init-keycloak-db.sql:/docker-entrypoint-initdb.d/init-keycloak-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scms -d scms"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: scms
+      KC_DB_PASSWORD: scms
+      KC_HTTP_PORT: 8180
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./infra/keycloak/scms-realm.json:/opt/keycloak/data/import/scms-realm.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app:
+    build: .
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SCMS_DB_URL: jdbc:postgresql://postgres:5432/scms
+      KEYCLOAK_URL: http://keycloak:8180
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    restart: on-failure
+
+volumes:
+  scms-pgdata:
